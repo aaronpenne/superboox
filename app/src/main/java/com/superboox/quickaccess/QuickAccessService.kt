@@ -140,6 +140,9 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
         val cls = event.className?.toString()
         // Only real activities; views inside an app also report their class names here.
         val isActivity = cls != null && !cls.startsWith("android.widget.") && !cls.startsWith("android.view.")
+        // Same app and screen as before (BOOX apps report this many times a second): nothing new to
+        // track, so skip asking the system for its window list, which is a call into another process.
+        if (pkg == foregroundPackage && (!isActivity || cls == foregroundActivity) && !newNoteArmed && !Recents.isTracked(pkg, prefs.notesPackage)) return
         // Dialogs/toasts from other apps also fire this event; only count real app windows.
         val windowType = runCatching { windows.firstOrNull { it.id == event.windowId }?.type }.getOrNull()
         if (windowType == null || windowType == AccessibilityWindowInfo.TYPE_APPLICATION) {
