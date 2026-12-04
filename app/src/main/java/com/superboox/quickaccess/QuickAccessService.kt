@@ -513,13 +513,15 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
             quickControlsPage = 0
             dockPage = 0
         }
+        val buildStart = SystemClock.uptimeMillis()
         val p = runCatching { QuickAccessPanel(this, prefs, foregroundPackage) }.getOrElse { return panelFailed("panel", it) }
+        val buildMs = SystemClock.uptimeMillis() - buildStart
         val params = overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, focusable = true)
         runCatching { wm.addView(p.root, params) }
             .onSuccess {
                 panel = p
                 panelOpens++
-                DebugLog.i("panel", "shown over $foregroundPackage")
+                DebugLog.i("panel", "shown over $foregroundPackage (built in $buildMs ms)")
                 panelTouched() // start the countdown to closing before auto-sleep
             }
             .onFailure {
