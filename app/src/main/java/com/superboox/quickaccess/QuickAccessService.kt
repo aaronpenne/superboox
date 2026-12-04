@@ -137,12 +137,12 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || pkg in IGNORED_PACKAGES || pkg.contains("inputmethod") || pkg in keyboardPackages) return
+        val cls = event.className?.toString()
+        // Only real activities; views inside an app also report their class names here.
+        val isActivity = cls != null && !cls.startsWith("android.widget.") && !cls.startsWith("android.view.")
         // Dialogs/toasts from other apps also fire this event; only count real app windows.
         val windowType = runCatching { windows.firstOrNull { it.id == event.windowId }?.type }.getOrNull()
         if (windowType == null || windowType == AccessibilityWindowInfo.TYPE_APPLICATION) {
-            val cls = event.className?.toString()
-            // Only real activities; views inside an app also report their class names here.
-            val isActivity = cls != null && !cls.startsWith("android.widget.") && !cls.startsWith("android.view.")
             val newApp = pkg != foregroundPackage
             if (newApp || (isActivity && cls != foregroundActivity)) {
                 if (newApp) foregroundPackage?.let { ClipHistory.checkInBackground(this, prefs, it) }
@@ -629,7 +629,20 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
     /** Opens a pinned note: by its saved id when it has one (following renames), else by name. */
     fun openBooxNote(pin: Pin) {
         hidePanel()
-        NoteIds.resolve(this, prefs, pin) { path, id -> handler.post { openBooxNote(path, id) } }
+        // The database lookup and the screen hold (a settle, then a screenshot) both take a
+        // moment: run them side by side and open once both are done.
+        val inNotes = BooxNotes.isNotesScreen(foregroundPackage, foregroundActivity, prefs.notesPackage)
+        val started = SystemClock.uptimeMillis()
+        var resolved: Pair<String, String?>? = null
+        var covered = false
+        fun go() {
+            val (path, id) = resolved ?: return
+            if (!covered) return
+            DebugLog.i("note", "ready to open after ${SystemClock.uptimeMillis() - started} ms (lookup and screen hold together)")
+            startNoteOpen(path, id, inNotes)
+        }
+        cover.show { covered = true; go() }
+        NoteIds.resolve(this, prefs, pin) { path, id -> handler.post { resolved = path to id; go() } }
     }
 
     private fun openBooxNote(path: String, noteId: String?) {
@@ -637,9 +650,13 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
         // Only a real Notes activity counts here: from the launcher's Notes tab, relaunching
         // returns to the same tab, and the opener then knows it came in through the launcher.
         val inNotes = BooxNotes.isNotesScreen(foregroundPackage, foregroundActivity, prefs.notesPackage)
-        DebugLog.i("note", "open \"$path\"${noteId?.let { " (id ${it.take(8)}…)" } ?: ""} (Notes in front: $inNotes, $foregroundPackage/$foregroundActivity)")
         // Hold the current screen so the BOOX home screen doesn't flash by on the way.
-        cover.show { noteOpener.open(prefs.notesPackage, path, inNotes, noteId) }
+        cover.show { startNoteOpen(path, noteId, inNotes) }
+    }
+
+    private fun startNoteOpen(path: String, noteId: String?, inNotes: Boolean) {
+        DebugLog.i("note", "open \"$path\"${noteId?.let { " (id ${it.take(8)}…)" } ?: ""} (Notes in front: $inNotes, $foregroundPackage/$foregroundActivity)")
+        noteOpener.open(prefs.notesPackage, path, inNotes, noteId)
     }
 
     /** Hold Last Opened Note: BOOX Notes' library, in the folder that holds [path] (top level if none). */
