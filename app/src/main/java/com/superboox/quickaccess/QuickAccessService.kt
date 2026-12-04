@@ -88,6 +88,14 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
             addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
         }
         runCatching { registerReceiver(wakeReceiver, filter) }
+        val apps = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        runCatching { registerReceiver(appsReceiver, apps) }
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).registerDisplayListener(displayListener, handler) }
         if (BuildConfig.TEST_HOOKS) TestHooks.register(this)
     }
@@ -96,6 +104,11 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
      * BOOX puts its own front light level back when the screen wakes. If one of
      * your presets was on, set it again once BOOX has done that.
      */
+    /** Apps installed, updated or removed: their names and icons may have changed. */
+    private val appsReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) = Launcher.forgetApps()
+    }
+
     private val wakeReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             // Going to sleep: close the panel so it doesn't sit on top of BOOX's screensaver.
@@ -209,6 +222,7 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
     private fun teardown() {
         if (instance === this) instance = null
         runCatching { unregisterReceiver(wakeReceiver) }
+        runCatching { unregisterReceiver(appsReceiver) }
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displayListener) }
         if (BuildConfig.TEST_HOOKS) TestHooks.unregister(this)
         if (::prefs.isInitialized) prefs.sp.unregisterOnSharedPreferenceChangeListener(this)
