@@ -22,6 +22,9 @@ permissions:
   contents: write
 
 env:
+  # Fork (aaronpenne/superboox): run numbers restarted at 1 while upstream's builds were at 300+, and
+  # Android won't install a lower versionCode over a higher one. Build numbers are run + this offset.
+  BUILD_OFFSET: 10000
   # The version being worked towards: default-branch builds are pre-releases of it.
   NEXT_VERSION: "1.1.3"
 
@@ -46,6 +49,8 @@ jobs:
         env:
           DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
         run: |
+          BUILD=$((GITHUB_RUN_NUMBER + BUILD_OFFSET))
+          echo "SB_BUILD=${BUILD}" >> "$GITHUB_ENV"
           if [[ -n "${{ github.event.inputs.release }}" ]]; then
             echo "name=${{ github.event.inputs.release }}" >> "$GITHUB_OUTPUT"
             echo "kind=stable" >> "$GITHUB_OUTPUT"
@@ -53,10 +58,10 @@ jobs:
             echo "name=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
             echo "kind=stable" >> "$GITHUB_OUTPUT"
           elif [[ "${GITHUB_EVENT_NAME}" != pull_request && "${GITHUB_REF}" == "${DEFAULT_REF}" ]]; then
-            echo "name=${NEXT_VERSION}-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=${NEXT_VERSION}-dev.${BUILD}" >> "$GITHUB_OUTPUT"
             echo "kind=dev" >> "$GITHUB_OUTPUT"
           else
-            echo "name=${NEXT_VERSION}-branch.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=${NEXT_VERSION}-branch.${BUILD}" >> "$GITHUB_OUTPUT"
             echo "kind=branch" >> "$GITHUB_OUTPUT"
           fi
       # Panel logic that doesn't need a device (apps grid paging, Previous app bottom-right, ...).
@@ -123,5 +128,5 @@ jobs:
             For the stable version, use the release marked **Latest**.
 
             **Install:** download the `.apk` below on your BOOX and open it. It installs over earlier builds and keeps your settings.
-            **Updates with Obtainium:** add `https://github.com/rn-os/superboox`; turn on "Include prereleases" in the app's Obtainium settings to get these.
+            **Updates with Obtainium:** add `https://github.com/${{ github.repository }}`; turn on "Include prereleases" in the app's Obtainium settings to get these.
             **Found a bug?** SuperBoox → Troubleshooting → Copy debug report.

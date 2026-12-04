@@ -13,7 +13,8 @@ android {
         minSdk = 29
         targetSdk = 34
         // CI run number, so each downloaded build installs as an upgrade over the last.
-        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        // SB_BUILD: a fork's run number plus an offset (build.yml), so its builds still install over upstream's.
+        val build = (System.getenv("SB_BUILD") ?: System.getenv("GITHUB_RUN_NUMBER"))?.toIntOrNull() ?: 1
         versionCode = build
         // CI sets SB_VERSION: "1.0.0" for a stable release (a v1.0.0 tag), "1.1.0-dev.N" for
         // default-branch pre-releases (matching the release tag, for Obtainium's version check),
