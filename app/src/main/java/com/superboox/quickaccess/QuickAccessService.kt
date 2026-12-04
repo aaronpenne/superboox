@@ -543,8 +543,8 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
             BooxNotes.isNotesScreen(pkg, foregroundActivity, prefs.notesPackage) && pkg == BooxNotes.BOOX_HOME_PACKAGE -> null
             else -> NewNoteOrigin(pkg, if (inEditor) Recents.lastNote(prefs)?.title else null, until, foregroundActivity)
         }
-        // Hold the screen while Notes opens and the button is found, like opening a pinned note.
-        cover.show { noteOpener.openNewNoteSetup(prefs.notesPackage, inEditor) }
+        // No screen hold: the still costs a settle plus a screenshot before every open, and speed wins over a flash.
+        noteOpener.openNewNoteSetup(prefs.notesPackage, inEditor)
     }
 
     /** After the panel closes: pastes the clipboard into the text box that has focus in the app. */
@@ -648,20 +648,14 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
     /** Opens a pinned note: by its saved id when it has one (following renames), else by name. */
     fun openBooxNote(pin: Pin) {
         hidePanel()
-        // The database lookup and the screen hold (a settle, then a screenshot) both take a
-        // moment: run them side by side and open once both are done.
         val inNotes = BooxNotes.isNotesScreen(foregroundPackage, foregroundActivity, prefs.notesPackage)
         val started = SystemClock.uptimeMillis()
-        var resolved: Pair<String, String?>? = null
-        var covered = false
-        fun go() {
-            val (path, id) = resolved ?: return
-            if (!covered) return
-            DebugLog.i("note", "ready to open after ${SystemClock.uptimeMillis() - started} ms (lookup and screen hold together)")
-            startNoteOpen(path, id, inNotes)
+        NoteIds.resolve(this, prefs, pin) { path, id ->
+            handler.post {
+                DebugLog.i("note", "ready to open after ${SystemClock.uptimeMillis() - started} ms")
+                startNoteOpen(path, id, inNotes)
+            }
         }
-        cover.show { covered = true; go() }
-        NoteIds.resolve(this, prefs, pin) { path, id -> handler.post { resolved = path to id; go() } }
     }
 
     private fun openBooxNote(path: String, noteId: String?) {
@@ -669,8 +663,7 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
         // Only a real Notes activity counts here: from the launcher's Notes tab, relaunching
         // returns to the same tab, and the opener then knows it came in through the launcher.
         val inNotes = BooxNotes.isNotesScreen(foregroundPackage, foregroundActivity, prefs.notesPackage)
-        // Hold the current screen so the BOOX home screen doesn't flash by on the way.
-        cover.show { startNoteOpen(path, noteId, inNotes) }
+        startNoteOpen(path, noteId, inNotes)
     }
 
     private fun startNoteOpen(path: String, noteId: String?, inNotes: Boolean) {
@@ -684,7 +677,7 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
         val folder = path?.let { BooxNotes.splitPath(it).dropLast(1) }.orEmpty()
         val inNotes = BooxNotes.isNotesScreen(foregroundPackage, foregroundActivity, prefs.notesPackage)
         DebugLog.i("note", "open folder \"${folder.joinToString(" / ")}\" (Notes in front: $inNotes)")
-        cover.show { noteOpener.openFolder(prefs.notesPackage, folder, inNotes) }
+        noteOpener.openFolder(prefs.notesPackage, folder, inNotes)
     }
 
     /** Opens the Notes library inside [folder] (outermost first). */
@@ -692,14 +685,14 @@ class QuickAccessService : AccessibilityService(), SharedPreferences.OnSharedPre
         hidePanel()
         val inNotes = BooxNotes.isNotesScreen(foregroundPackage, foregroundActivity, prefs.notesPackage)
         DebugLog.i("note", "open folder \"${folder.joinToString(" / ")}\" from Quick Access (Notes in front: $inNotes)")
-        cover.show { noteOpener.openFolder(prefs.notesPackage, folder, inNotes) }
+        noteOpener.openFolder(prefs.notesPackage, folder, inNotes)
     }
 
     /** Hold Last Opened Document: the app it lives in, on its start screen (NeoReader: BOOX's Library). */
     fun openDocumentHome(pkg: String?) {
         hidePanel()
         DebugLog.i("doc", "open home of ${pkg ?: "NeoReader (no document yet)"}")
-        if (pkg == null || pkg == ReaderLibrary.NEOREADER) return cover.show { noteOpener.openLibraryTab() }
+        if (pkg == null || pkg == ReaderLibrary.NEOREADER) return noteOpener.openLibraryTab()
         Launcher.launchApp(this, pkg)
     }
 
