@@ -203,6 +203,7 @@ object NotesDb {
     /** Forget cached titles (a note was just created or renamed). */
     fun forgetTitles() {
         titleCache = null
+        rows.clear()
     }
 
     fun openIntent(context: Context, notesPackage: String, id: String): Intent? {
@@ -214,7 +215,17 @@ object NotesDb {
         }
     }
 
-    private fun query(context: Context): List<Row> {
+    /**
+     * One read of the whole table serves every lookup made within a moment: opening a pinned note
+     * asks 3-5 questions of it in a row, and each read is a full ContentProvider scan.
+     */
+    private val rows = Snapshot<List<Row>>(SNAPSHOT_MS) { android.os.SystemClock.uptimeMillis() }
+
+    private const val SNAPSHOT_MS = 2_000L
+
+    private fun query(context: Context): List<Row> = rows.get { readAll(context) }
+
+    private fun readAll(context: Context): List<Row> {
         val cols = arrayOf("uniqueId", "title", "parentUniqueId", "pageCount", "status", "updatedAt")
         val out = ArrayList<Row>()
         context.contentResolver.query(NOTES_URI, cols, null, null, null)?.use { c ->
