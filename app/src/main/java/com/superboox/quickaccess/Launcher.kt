@@ -67,18 +67,36 @@ object Launcher {
         false
     }
 
-    fun appIcon(context: Context, value: String): Drawable? = runCatching {
-        val pm = context.packageManager
-        val cn = ComponentName.unflattenFromString(value)
-        if (cn != null) pm.getActivityIcon(cn) else pm.getApplicationIcon(value)
-    }.getOrNull()
+    // Labels and icons are asked for on every panel build and many window events, each a call
+    // into the package manager; they only change when an app is installed, updated or removed.
+    private val labels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val icons = java.util.concurrent.ConcurrentHashMap<String, Drawable.ConstantState>()
+    private val VERSION_SUFFIX = Regex("""\s+[vV]?\d+(\.\d+)+$""")
 
-    fun appLabel(context: Context, pkg: String): String = runCatching {
+    /** An app was installed, updated or removed: look names and icons up again. */
+    fun forgetApps() {
+        labels.clear()
+        icons.clear()
+    }
+
+    fun appIcon(context: Context, value: String): Drawable? {
+        // A fresh Drawable per view (from the cached state): one instance can't sit in two views.
+        icons[value]?.let { return it.newDrawable(context.resources) }
+        val d = runCatching {
+            val pm = context.packageManager
+            val cn = ComponentName.unflattenFromString(value)
+            if (cn != null) pm.getActivityIcon(cn) else pm.getApplicationIcon(value)
+        }.getOrNull() ?: return null
+        d.constantState?.let { icons[value] = it }
+        return d
+    }
+
+    fun appLabel(context: Context, pkg: String): String = labels[pkg] ?: runCatching {
         val pm = context.packageManager
         // Drop a trailing version some apps put in their name ("NeoReader V3.0" -> "NeoReader").
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-            .replace(Regex("""\s+[vV]?\d+(\.\d+)+$"""), "").ifBlank { pkg }
-    }.getOrDefault(pkg)
+            .replace(VERSION_SUFFIX, "").ifBlank { pkg }
+    }.onSuccess { labels[pkg] = it }.getOrDefault(pkg)
 
     fun displayName(context: Context, uri: Uri): String {
         runCatching {

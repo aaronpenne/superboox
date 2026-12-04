@@ -115,6 +115,10 @@ object Recents {
      * Reading apps whose "last document" is worth remembering. Known readers
      * plus a name heuristic; BOOX Notes, launchers and sync helpers are excluded.
      */
+    /** Apps whose window events can name a newly opened note or document (see QuickAccessService.trackRecent). */
+    fun isTracked(pkg: String, notesPackage: String): Boolean =
+        pkg == notesPackage || pkg == ReaderLibrary.NEOREADER || isReader(pkg, notesPackage)
+
     fun isReader(pkg: String, notesPackage: String): Boolean {
         if (pkg == notesPackage || pkg == BooxNotes.BOOX_HOME_PACKAGE) return false
         if (pkg in KNOWN_READERS) return true

@@ -36,6 +36,7 @@ class NoteOpener(private val service: AccessibilityService) {
     private var job: Job? = null
 
     private class Job(val packages: Set<String>, val notesPackage: String, val steps: List<String>, val deadline: Long) {
+        val startedAt = SystemClock.uptimeMillis()
         /** While > 0: we asked BOOX to open the note by id and are waiting for it to appear. */
         var directUntil = 0L
 
@@ -477,6 +478,15 @@ class NoteOpener(private val service: AccessibilityService) {
         if (now > j.deadline) return fail(j, "timed out")
         if (now < j.notBefore) return later(j.notBefore - now)
 
+        // A locked note: BOOX asks for its PIN in a pop-up. Lift the still so it can be typed, and stop here
+        // (the open worked; the editor is recorded as a recent once it shows).
+        if (!j.folderOnly) PinPrompt.find(service)?.let { why ->
+            job = null
+            DebugLog.i("note", "PIN prompt for \"${j.steps.last()}\" after ${now - j.startedAt} ms ($why); handing over")
+            (service as? QuickAccessService)?.noteOpenFinished(false)
+            return
+        }
+
         // Waiting on "open by id": succeed when the note shows up, otherwise fall back to
         // finding it in the library. Never press Back while waiting (the old note may linger).
         if (j.directUntil > 0) {
@@ -833,7 +843,7 @@ class NoteOpener(private val service: AccessibilityService) {
 
     private fun succeed(j: Job) {
         job = null
-        DebugLog.i("note", "opened \"${j.steps.joinToString(" / ")}\"" + if (j.folderOnly) " (folder)" else "")
+        DebugLog.i("note", "opened \"${j.steps.joinToString(" / ")}\"" + (if (j.folderOnly) " (folder)" else "") + " in ${SystemClock.uptimeMillis() - j.startedAt} ms")
         (service as? QuickAccessService)?.apply {
             if (!j.folderOnly) noteOpened(j.steps.joinToString(" ${BooxNotes.PATH_SEPARATOR} "))
             noteOpenFinished(true)
